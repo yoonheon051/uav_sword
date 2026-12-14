@@ -94,10 +94,12 @@ TEST(Realtime, NoHeapAllocationInLoop) {
 
 TEST(Realtime, CounterActuallyCounts) {
   // 세는 장치가 제대로 동작하는지 (이게 0 이면 위 시험은 의미가 없다)
+  // clang 은 바로 지우는 new/delete 짝을 통째로 없앨 수 있다 (표준이 허용) -> 포인터를 volatile 전역으로 내보낸다
+  static int* volatile escaped = nullptr;
   g_allocs = 0;
   g_counting = true;
-  auto* p = new int(3);
+  escaped = new int(3);
   g_counting = false;
-  delete p;
+  delete escaped;
   EXPECT_EQ(g_allocs.load(), 1);
 }
