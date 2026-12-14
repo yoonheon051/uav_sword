@@ -1,0 +1,8 @@
+name,recording,hand,mode,thrust,pull
+igeo2_left_pitch,igeo2_clean.rec,left,pitch,,
+igeo2_left_velocity,igeo2_clean.rec,left,velocity,,
+igeo2_left_pitch_override,igeo2_clean.rec,left,pitch,90.0,200.0
+igeo1_left_velocity,igeo1_clean.rec,left,velocity,,
+igeo1_left_pitch,igeo1_clean.rec,left,pitch,,
+igeo2_rough_left_pitch,igeo2_rough.rec,left,pitch,,
+igeo2_rough_right_velocity,igeo2_rough.rec,right,velocity,,

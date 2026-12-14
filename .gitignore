@@ -13,3 +13,6 @@ captures/
 .cxx/
 *.apk
 *.aab
+
+# C++ (brain_cpp)
+brain_cpp/build/
