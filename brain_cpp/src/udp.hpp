@@ -21,7 +21,7 @@ class UdpReceiver {
 
  private:
   std::intptr_t sock_ = -1;
-  bool wsa_ = false;
+  [[maybe_unused]] bool wsa_ = false;  // Windows 에서만 씀
 };
 
 }  // namespace uav_sword

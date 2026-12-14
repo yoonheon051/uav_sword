@@ -9,6 +9,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  PYTHONUTF8: '1'   # Windows 러너의 cp1252 콘솔에서 한글 출력이 죽지 않게
+
 jobs:
   golden:
     name: 기준값이 Python 판과 같은지

@@ -7,6 +7,10 @@
 
     python brain_cpp/test/make_golden.py            # 기준값 다시 만들기
     python brain_cpp/test/make_golden.py --check    # 지금 Python 판으로 만든 값이 저장된 것과 같은지 (CI)
+                                                     #   OS 마다 수학 라이브러리(sin, atan2 …)가 마지막 자리에서 달라
+                                                     #   글자 그대로가 아니라 숫자를 허용 오차로 비교한다:
+                                                     #   녹화(*.rec)는 다시 합성해 1.5e-3 안, 기준값은 '저장된 녹화'로
+                                                     #   receiver.py 를 다시 돌려 상대 1e-9 안 (참/거짓·사건·수는 정확히)
     python brain_cpp/test/make_golden.py --synth out.rec --duration 60 [--format igeo1]
                                                      # 합성 녹화만 만들기 (sword_replay 입력)
 
@@ -145,13 +149,15 @@ def run_case(lines, hand, mode, thrust, pull):
 HEADER = "line,drawn,thrusting,dir_x,dir_y,dir_z,tgt_x,tgt_y,tgt_z,metric,yaw_deg,lost,events"
 
 
-def build(duration):
-    """{파일 이름: 내용} 을 만든다."""
+def build(duration, stored_streams=None):
+    """{파일 이름: 내용} 을 만든다. stored_streams 를 주면 기준값은 그 녹화로 계산한다."""
     out = {}
     streams = {}
     for name, (fmt, yaw_offset, rough) in STREAMS.items():
         streams[name] = make_stream(fmt, yaw_offset, rough, duration)
         out[f"{name}.rec"] = "\n".join(streams[name]) + "\n"
+    if stored_streams is not None:
+        streams = stored_streams
     cases = io.StringIO()
     cases.write("name,recording,hand,mode,thrust,pull\n")
     for name, stream, hand, mode, thrust, pull in CASES:
@@ -165,7 +171,35 @@ def build(duration):
     return out
 
 
+def compare_text(old, new, abs_tol, rel_tol):
+    """두 CSV/녹화 글을 칸마다 비교한다. 같으면 None, 다르면 이유."""
+    a, b = old.rstrip("\n").split("\n"), new.rstrip("\n").split("\n")
+    if len(a) != len(b):
+        return f"줄 수 {len(a)} != {len(b)}"
+    for i, (la, lb) in enumerate(zip(a, b)):
+        ta, tb = la.replace(";", ",").split(","), lb.replace(";", ",").split(",")
+        if len(ta) != len(tb):
+            return f"{i + 1}번째 줄 칸 수"
+        for x, y in zip(ta, tb):
+            if x == y:
+                continue
+            try:
+                fx, fy = float(x), float(y)
+            except ValueError:
+                return f"{i + 1}번째 줄 '{x}' != '{y}'"
+            if x.lstrip("-").isdigit() and y.lstrip("-").isdigit() and not abs_tol:
+                return f"{i + 1}번째 줄 정수 {x} != {y}"
+            if math.isnan(fx) != math.isnan(fy):
+                return f"{i + 1}번째 줄 {x} != {y}"
+            if not math.isnan(fx) and abs(fx - fy) > max(abs_tol, rel_tol * max(1.0, abs(fx))):
+                return f"{i + 1}번째 줄 {x} != {y}"
+    return None
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="저장된 기준값과 비교만 (다르면 실패)")
     ap.add_argument("--duration", type=float, default=16.0, help="합성 길이 (s). 16 s = 손동작 8 s + 버튼 8 s 한 바퀴")
@@ -181,19 +215,33 @@ def main():
         print(f"{args.synth}: {len(lines)} 줄")
         return 0
 
-    files = build(args.duration)
     if args.check:
+        stored = {}
+        for name in STREAMS:
+            p = DATA / f"{name}.rec"
+            if p.exists():
+                stored[name] = p.read_text(encoding="utf-8").replace("\r\n", "\n").rstrip("\n").split("\n")
+        if len(stored) != len(STREAMS):
+            print("저장된 녹화가 없다 (make_golden.py 로 만들 것)")
+            return 1
+        files = build(args.duration, stored)
         bad = []
         for name, text in files.items():
             p = DATA / name
-            if not p.exists() or p.read_text(encoding="utf-8").replace("\r\n", "\n") != text:
-                bad.append(name)
+            tol = (1.5e-3, 0.0) if name.endswith(".rec") else (0.0, 1e-9)
+            if not p.exists():
+                bad.append(f"{name} (없음)")
+                continue
+            why = compare_text(p.read_text(encoding="utf-8").replace("\r\n", "\n"), text, *tol)
+            if why:
+                bad.append(f"{name} ({why})")
         if bad:
             print("기준값이 지금 Python 판과 다르다 (make_golden.py 로 다시 만들 것):", ", ".join(bad))
             return 1
         print(f"기준값 {len(files)}개 파일이 Python 판과 같다")
         return 0
 
+    files = build(args.duration)
     DATA.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         (DATA / name).write_text(text, encoding="utf-8", newline="\n")
