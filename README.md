@@ -1,5 +1,7 @@
 # uav_sword — 以氣御劍 손목 컨트롤러
 
+[English](README.en.md)
+
 무협지의 **이기어검(以氣御劍)**, 곧 손을 대지 않고 기(氣)로 검을 날려 부리는 무공을 드론으로 구현해 보는 프로젝트다.
 
 이 저장소는 그 **1단계**다. **갤럭시 워치4**로 손목의 방향과 동작을 읽어 PC로 보내고, PC는 검(나중엔 드론)이 가야 할 **목표 위치**를 계산해 브라우저에 3D로 보여 준다.
@@ -115,7 +117,7 @@ sequenceDiagram
 
 ```
 uav_sword/
-├── README.md
+├── README.md / README.en.md
 ├── brain_cpp/                 2단계 C++ 두뇌 (워치 UDP → 안전 울타리 → 드론 위치 명령) → brain_cpp/README.md
 ├── docs/
 │   └── devlog.md              개발 기록 (시행착오와 판단 근거)
