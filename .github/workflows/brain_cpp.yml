@@ -1,0 +1,112 @@
+# 2단계 C++ 두뇌(brain_cpp/) 확인 — 워치도 드론도 없이 돈다.
+# - golden:    C++ 시험 기준값이 지금 1단계 Python 판(pc/receiver.py)으로 만든 값과 같은지
+# - build:     Linux(gcc·clang) / Windows(MSVC) 빌드 + gtest + 녹화 재생 안전 확인 + 실제 UDP 로 가짜 워치 받기
+# - crazyflie: Crazyflie 백엔드(crazyflie-link-cpp + libusb)가 컴파일·링크되는지 (실제 비행은 아님)
+name: brain_cpp
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  PYTHONUTF8: '1'   # Windows 러너의 cp1252 콘솔에서 한글 출력이 죽지 않게
+
+jobs:
+  golden:
+    name: 기준값이 Python 판과 같은지
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python brain_cpp/test/make_golden.py --check
+
+  build:
+    name: 빌드 + gtest (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'Linux gcc', os: ubuntu-latest, cxx: g++ }
+          - { name: 'Linux clang', os: ubuntu-latest, cxx: clang++ }
+          - { name: 'Windows MSVC', os: windows-latest, cxx: '' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - run: pip install ninja
+      - name: configure
+        run: |
+          if [ -n "${{ matrix.cxx }}" ]; then export CXX=${{ matrix.cxx }}; fi
+          cmake -S brain_cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBRAIN_WERROR=ON
+      - name: build
+        run: cmake --build build
+      - name: gtest
+        run: ctest --test-dir build --output-on-failure
+      - name: 실시간 경로 처리 시간 (참고용)
+        run: ./build/realtime_tests --gtest_filter='*NoHeap*' | grep 'µs' || true
+      - name: 녹화 재생 — 울타리·속도·몸 둘레를 지키고 입력이 끊기면 내려앉는지
+        run: |
+          for r in igeo2_clean igeo1_clean igeo2_rough; do
+            ./build/sword_replay brain_cpp/test/data/$r.rec --check
+            ./build/sword_replay brain_cpp/test/data/$r.rec --attitude fused --check
+          done
+          python brain_cpp/test/make_golden.py --synth long.rec --duration 120 --rough
+          ./build/sword_replay long.rec --check --out cmds.csv
+      - name: 실제 UDP — 가짜 워치(pc/sender_sim.py) -> sword_brain (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        run: |
+          # sword_brain 은 --duration 으로 스스로 끝나지만, 멈추더라도 CI 가 걸리지 않게
+          # 새 세션(setsid)으로 띄우고 시간 제한 뒤 TERM -> KILL 로 정리한다 (SIGINT 는 백그라운드에서 무시될 수 있음)
+          setsid ./build/sword_brain --port 5099 --duration 8 --quiet --record live.rec > brain.log 2>&1 < /dev/null &
+          PID=$!
+          sleep 1
+          python pc/sender_sim.py --port 5099 --duration 4
+          for i in $(seq 1 120); do kill -0 $PID 2>/dev/null || break; sleep 0.1; done
+          if kill -0 $PID 2>/dev/null; then
+            echo "sword_brain 이 제때 끝나지 않아 정리한다"
+            kill -TERM -- -$PID 2>/dev/null || true; sleep 2; kill -KILL -- -$PID 2>/dev/null || true
+            exit 1
+          fi
+          cat brain.log
+          grep -E '^패킷 [0-9]{3,} 개' brain.log
+          ./build/sword_replay live.rec --check
+      - name: 실제 UDP — 가짜 워치 -> sword_brain (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        run: |
+          ./build/sword_brain --port 5099 --duration 8 --quiet --record live.rec > brain.log 2>&1 < /dev/null &
+          sleep 1
+          python pc/sender_sim.py --port 5099 --duration 4
+          wait
+          cat brain.log
+          grep -E '^패킷 [0-9]{3,} 개' brain.log
+          ./build/sword_replay live.rec --check
+
+  crazyflie:
+    name: Crazyflie 백엔드 컴파일 (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libusb-1.0-0-dev ninja-build
+      - run: cmake -S brain_cpp -B build -G Ninja -DBRAIN_WITH_CRAZYFLIE=ON -DBRAIN_BUILD_TESTS=OFF
+      - run: cmake --build build
+      - name: 백엔드가 들어갔는지 (연결은 실패해야 정상 — 라디오가 없음)
+        timeout-minutes: 1
+        run: |
+          ./build/sword_brain --help | head -3
+          if ./build/sword_brain --backend crazyflie --duration 1 --port 5098; then
+            echo "라디오가 없는데 연결됐다?"; exit 1
+          else
+            echo "예상대로 연결 실패"
+          fi

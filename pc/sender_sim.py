@@ -30,26 +30,18 @@ def rotate_inv(q, v):
     return (vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx))
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=5005)
-    ap.add_argument("--duration", type=float, default=0, help="N초 후 종료 (0 = 계속)")
-    ap.add_argument("--format", choices=["igeo1", "igeo2"], default="igeo2",
-                    help="igeo2 = 새 워치 앱(원본 가속도 포함), igeo1 = 옛 워치 앱")
-    ap.add_argument("--yaw-offset", type=float, default=40, help="워치의 임의 기준 방향 (도) — 보정 테스트용")
-    args = ap.parse_args()
+class FakeWatch:
+    """시각 t(s)를 주면 그때의 워치 패킷 한 줄을 만든다. 실시간 송신(main)과 C++ 시험 기준값 생성
+    (brain_cpp/test/make_golden.py)이 같은 파형을 쓰도록 따로 뺐다."""
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    t0 = time.monotonic()
-    seq = 0
-    q_prev, t_prev = None, None
-    print(f"가짜 워치 → {args.host}:{args.port}")
-    while True:
-        t = time.monotonic() - t0
-        if args.duration and t > args.duration:
-            break
-        yaw = math.radians(args.yaw_offset) + 0.6 * math.sin(t * 0.8)
+    def __init__(self, fmt="igeo2", yaw_offset=40.0):
+        self.fmt = fmt
+        self.yaw_offset = yaw_offset
+        self.seq = 0
+        self.q_prev, self.t_prev = None, None
+
+    def packet(self, t):
+        yaw = math.radians(self.yaw_offset) + 0.6 * math.sin(t * 0.8)
         pitch = 0.25 * math.sin(t * 0.5)
         # 실제 워치4처럼: 내지르면 pitch가 잠깐 내려갔다 돌아오고, 당기면 잠깐 올라갔다 돌아온다.
         cc = t % 8 if (t % 16) < 8 else -1
@@ -73,20 +65,20 @@ def main():
         motion = burst(1.0, +1) or burst(2.5, +1) or burst(5.5, -1) or (0.0, 0.0, 0.0)
         # 자세 변화에서 계산한 실제 각속도(워치 좌표): w = 2 * (q_prev^-1 * q).xyz / dt
         body_w = (0.0, 0.0, 0.0)
-        if q_prev is not None and t > t_prev:
-            pw, px, py, pz = q_prev[0], -q_prev[1], -q_prev[2], -q_prev[3]
+        if self.q_prev is not None and t > self.t_prev:
+            pw, px, py, pz = self.q_prev[0], -self.q_prev[1], -self.q_prev[2], -self.q_prev[3]
             w, x, y, z = q
             rx = pw * x + px * w + py * z - pz * y
             ry = pw * y - px * z + py * w + pz * x
             rz = pw * z + px * y - py * x + pz * w
-            dt = t - t_prev
+            dt = t - self.t_prev
             body_w = (2 * rx / dt, 2 * ry / dt, 2 * rz / dt)
-        q_prev, t_prev = q, t
+        self.q_prev, self.t_prev = q, t
         slash = (0.0, 0.0, 9.0) if 4.0 <= c < 4.15 else (0.0, 0.0, 0.0)
         gyro = tuple(a + b for a, b in zip(body_w, slash))
         drawn = button
 
-        if args.format == "igeo1":
+        if self.fmt == "igeo1":
             # 옛 앱: 기기가 걸러준 선형가속도 (실제 워치4처럼 최대 4 정도)
             lin = tuple(c * 0.16 for c in motion)
             head = "IGEO1"
@@ -99,12 +91,33 @@ def main():
             head = "IGEO2"
             tail = f",{raw[0]:.3f},{raw[1]:.3f},{raw[2]:.3f}"
         msg = (
-            f"{head},{seq},{int(t * 1000)},{q[0]:.5f},{q[1]:.5f},{q[2]:.5f},{q[3]:.5f},"
+            f"{head},{self.seq},{int(t * 1000)},{q[0]:.5f},{q[1]:.5f},{q[2]:.5f},{q[3]:.5f},"
             f"{gyro[0]:.4f},{gyro[1]:.4f},{gyro[2]:.4f},{lin[0]:.3f},{lin[1]:.3f},{lin[2]:.3f},{drawn}"
             + tail
         )
-        sock.sendto(msg.encode("ascii"), (args.host, args.port))
-        seq += 1
+        self.seq += 1
+        return msg
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=5005)
+    ap.add_argument("--duration", type=float, default=0, help="N초 후 종료 (0 = 계속)")
+    ap.add_argument("--format", choices=["igeo1", "igeo2"], default="igeo2",
+                    help="igeo2 = 새 워치 앱(원본 가속도 포함), igeo1 = 옛 워치 앱")
+    ap.add_argument("--yaw-offset", type=float, default=40, help="워치의 임의 기준 방향 (도) — 보정 테스트용")
+    args = ap.parse_args()
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    watch = FakeWatch(args.format, args.yaw_offset)
+    t0 = time.monotonic()
+    print(f"가짜 워치 → {args.host}:{args.port}")
+    while True:
+        t = time.monotonic() - t0
+        if args.duration and t > args.duration:
+            break
+        sock.sendto(watch.packet(t).encode("ascii"), (args.host, args.port))
         time.sleep(0.01)
 
 
