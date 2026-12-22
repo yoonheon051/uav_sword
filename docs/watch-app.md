@@ -4,7 +4,7 @@
 
 ## 워치 앱 빌드와 설치
 
-> 갤럭시 워치4부터는 OS가 **Wear OS(손목용 안드로이드)**라서 **Android Studio**로 개발한다.
+> 갤럭시 워치4부터는 OS가 **Wear OS**(손목용 안드로이드)라서 **Android Studio**로 개발한다.
 > 삼성 *Watch Face Studio*는 워치페이스 디자인 전용이고, *Tizen Studio*는 워치3 이하용이라 이 프로젝트에는 쓰지 않는다.
 
 ```mermaid
@@ -27,7 +27,7 @@ flowchart TD
 1. [Android Studio](https://developer.android.com/studio)를 설치한다. 처음 실행할 때 Setup Wizard에서 **Standard**를 고른다.
 2. **File → Open**에서 반드시 **`uav_sword\watch-app` 폴더**를 연다. 저장소 최상위 폴더를 열면 프로젝트로 인식되지 않는다.
 3. 오른쪽 아래 **Gradle Sync**가 끝날 때까지 기다린다. 처음에는 5~10분쯤 걸린다.
-   - *Failed to find target android-34*가 뜨면 **Tools → SDK Manager**에서 **Android 14 (API 34)**를 설치한다.
+   - *Failed to find target android-34*가 뜨면 **Tools → SDK Manager**에서 **Android 14** (API 34)를 설치한다.
    - *AGP Upgrade Assistant*는 닫아도 된다.
 4. **Build → Make Project** (`Ctrl+F9`)를 누르고, **Build Output** 탭에 `BUILD SUCCESSFUL`이 뜨는지 확인한다.
    - Build Analyzer의 *Configuration cache*, *Windows Defender* 경고는 속도 관련 권장 사항이라 무시해도 된다.
