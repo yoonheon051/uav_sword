@@ -16,7 +16,7 @@
     python receiver.py --mode velocity        # 손목 속도로 판정
     python receiver.py --no-web               # 콘솔 출력만
 
-동작 흐름과 튜닝 값은 저장소의 README.md, 판정 방식이 바뀐 이유는 docs/devlog.md 참고.
+동작 흐름은 docs/architecture.md, 튜닝 값은 docs/usage.md, 판정 방식이 바뀐 이유는 docs/devlog.md 참고.
 """
 
 import argparse
